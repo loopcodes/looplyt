@@ -41,6 +41,7 @@ async function createBrowser(): Promise<Browser> {
     const index = idleBrowsers.indexOf(browser);
     if (index !== -1) idleBrowsers.splice(index, 1);
   });
+  console.log("Chrome launched successfully:", await browser.version());
 
   return browser;
 }
