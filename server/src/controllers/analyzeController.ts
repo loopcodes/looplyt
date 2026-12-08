@@ -5,6 +5,7 @@ import { runLighthouse } from "../services/lighthouse";
 import { getOpenPageRank } from "../services/openPageRank";
 import { generateAIAnalysis } from "../services/gemini";
 import { calculatePageSpeed } from "../services/pageSpeed";
+import type { Screenshot } from "../services/screenshot";
 import { analysisCache } from "../cache";
 
 export async function analyzeController(url: string) {
@@ -21,7 +22,13 @@ export async function analyzeController(url: string) {
     const siteData = await scrapeWebsite(url) as SiteData;
 
     // Phase 2: Capture screenshots and release Chrome
-    const screenshots = await captureScreenshots(url);
+    let screenshots: Screenshot[] = [];
+
+try {
+  screenshots = await captureScreenshots(url);
+} catch (error) {
+  console.error("[Screenshot] Capture failed:", error);
+}
 
     // Phase 3: Get domain authority
     const authority = await getOpenPageRank(domain);

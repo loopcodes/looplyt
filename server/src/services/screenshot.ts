@@ -9,40 +9,32 @@ export type Screenshot = {
 };
 
 
-async function preparePage(page: Page, input: string) {
-  const safeUrl = await validatePublicUrl(input);
 
-  await page.setRequestInterception(true);
-
-  page.on("request", async (request) => {
-    try {
-      const resourceUrl = request.url();
-
-      if (
-        resourceUrl.startsWith("data:") ||
-        resourceUrl.startsWith("blob:")
-      ) {
-        await request.continue();
-        return;
-      }
-
-      await validatePublicUrl(resourceUrl);
-      await request.continue();
-    } catch {
-      await request.abort().catch(() => {});
-    }
-  });
-
+async function preparePage(page: Page, url: string) {
   await page.setViewport({
     width: 1280,
     height: 800,
     deviceScaleFactor: 1,
   });
 
-  await page.goto(safeUrl.toString(), {
-    waitUntil: "domcontentloaded",
-    timeout: 45000,
-  });
+  try {
+    await page.goto(url, {
+      waitUntil: "domcontentloaded",
+      timeout: 30000,
+    });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.name === "TimeoutError"
+    ) {
+      console.warn(
+        "[Screenshot] Navigation timed out. Attempting to capture the partially loaded page:",
+        url
+      );
+    } else {
+      throw error;
+    }
+  }
 
   await page.addStyleTag({
     content: `
@@ -54,14 +46,17 @@ async function preparePage(page: Page, input: string) {
         scroll-behavior: auto !important;
       }
     `,
+  }).catch(() => {
+    console.warn("[Screenshot] Could not inject animation styles.");
   });
 
   await page.evaluate(async () => {
     if (document.fonts) {
       await document.fonts.ready;
     }
-  });
+  }).catch(() => {});
 }
+
 
 
 async function captureDesktop(page: Page, url: string) {
