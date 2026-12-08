@@ -1,19 +1,12 @@
+
 import puppeteer, { Browser } from "puppeteer";
 
-const MAX_BROWSERS = 2;
-const MAX_QUEUE_SIZE = 50;
+const MAX_QUEUE_SIZE = 10;
 
-const idle: Browser[] = [];
-const active = new Set<Browser>();
+let browserInUse = false;
+const activeBrowsers = new Set<Browser>();
+const waitQueue: (() => void)[] = [];
 
-type Waiter = (browser: Browser) => void;
-
-const queue: Waiter[] = [];
-
-
-/**
- * Custom server error
- */
 export class BrowserPoolSaturatedError extends Error {
   constructor(maxQueue: number) {
     super(`Browser pool saturated. Max queue size (${maxQueue}) reached.`);
@@ -21,11 +14,33 @@ export class BrowserPoolSaturatedError extends Error {
   }
 }
 
-/**
- * Create a fresh Lighthouse-safe browser
- */
+async function acquireSlot(): Promise<void> {
+  if (!browserInUse) {
+    browserInUse = true;
+    return;
+  }
+
+  if (waitQueue.length >= MAX_QUEUE_SIZE) {
+    throw new BrowserPoolSaturatedError(MAX_QUEUE_SIZE);
+  }
+
+  await new Promise<void>((resolve) => {
+    waitQueue.push(resolve);
+  });
+}
+
+function releaseSlot() {
+  const next = waitQueue.shift();
+
+  if (next) {
+    next();
+  } else {
+    browserInUse = false;
+  }
+}
+
 async function createBrowser(): Promise<Browser> {
-  const browser = await puppeteer.launch({
+  return puppeteer.launch({
     headless: true,
     args: [
       "--no-sandbox",
@@ -33,107 +48,59 @@ async function createBrowser(): Promise<Browser> {
       "--disable-dev-shm-usage",
       "--disable-gpu",
       "--no-first-run",
-      "--no-zygote",
-      "--single-process",
     ],
   });
-
-  // 🔥 important: cleanup crashed browsers
-  browser.on("disconnected", () => {
-    active.delete(browser);
-
-    const index = idle.indexOf(browser);
-    if (index !== -1) idle.splice(index, 1);
-  });
-
-  return browser;
 }
 
-/**
- * Acquire browser (queued + safe)
- */
 export async function acquireLighthouseBrowser(): Promise<Browser> {
-  // reuse idle browser (safe FIFO)
-  const reused = idle.length > 0 ? idle.shift() : undefined;
+  await acquireSlot();
 
-  if (reused) {
-    active.add(reused);
-    return reused;
-  }
-
-  // create new if under limit
-  if (active.size < MAX_BROWSERS) {
+  try {
     const browser = await createBrowser();
-    active.add(browser);
-    return browser;
-  }
 
-  // queue if saturated
-  if (queue.length >= MAX_QUEUE_SIZE) {
-    throw new Error(
-      `Lighthouse pool saturated. Max queue size (${MAX_QUEUE_SIZE}) reached.`
+    activeBrowsers.add(browser);
+
+    console.log(
+      "[LighthousePool] Chrome launched:",
+      await browser.version()
     );
-  }
 
-  return new Promise((resolve) => {
-    queue.push((browser) => {
-      active.add(browser);
-      resolve(browser);
-    });
-  });
-}
-
-/**
- * Release browser back to pool
- */
-export function releaseLighthouseBrowser(browser: Browser) {
-  if (!active.has(browser)) return;
-
-  active.delete(browser);
-
-  // give to waiting request if any
-  const waiter = queue.shift();
-  if (waiter) {
-    waiter(browser);
-    return;
-  }
-
-  // return to idle pool
-  if (idle.length < MAX_BROWSERS) {
-    idle.push(browser);
-  } else {
-    browser.close().catch((err) => {
-      console.error("[LighthousePool] Failed to close browser:", err);
-    });
+    return browser;
+  } catch (error) {
+    releaseSlot();
+    throw error;
   }
 }
 
-/**
- * Graceful shutdown helper
- */
-export async function closeLighthousePool() {
-  for (const b of active) {
-    await b.close();
-  }
+export async function releaseLighthouseBrowser(
+  browser: Browser
+): Promise<void> {
+  if (!activeBrowsers.has(browser)) return;
 
-  for (const b of idle) {
-    await b.close();
-  }
+  activeBrowsers.delete(browser);
 
-  idle.length = 0;
-  active.clear();
-  queue.length = 0;
+  try {
+    await browser.close();
+  } catch (error) {
+    console.error("[LighthousePool] Browser cleanup failed:", error);
+  } finally {
+    releaseSlot();
+  }
 }
 
-/**
- * Debug stats
- */
+export async function closeLighthousePool(): Promise<void> {
+  const browsers = [...activeBrowsers];
+
+  await Promise.all(
+    browsers.map((browser) => releaseLighthouseBrowser(browser))
+  );
+}
+
 export function getLighthousePoolStats() {
   return {
-    active: active.size,
-    idle: idle.length,
-    queued: queue.length,
-    maxBrowsers: MAX_BROWSERS,
+    active: activeBrowsers.size,
+    queued: waitQueue.length,
+    maxBrowsers: 1,
     maxQueue: MAX_QUEUE_SIZE,
   };
 }

@@ -1,43 +1,47 @@
+
 import { getBrowser } from "./screenshotBrowserPool";
-import type { Page} from "puppeteer";
+import type { Page } from "puppeteer";
+import { validatePublicUrl } from "../utils/urlSafety";
 
 export type Screenshot = {
   type: "desktop";
   image: string;
 };
 
-const delay = (ms: number) => new Promise((res) => setTimeout(res, ms));
 
-async function autoScroll(page: Page) {
-  await page.evaluate(async () => {
-    await new Promise<void>((resolve) => {
-      let totalHeight = 0;
-      const distance = 500;
+async function preparePage(page: Page, input: string) {
+  const safeUrl = await validatePublicUrl(input);
 
-      const timer = setInterval(() => {
-        window.scrollBy(0, distance);
+  await page.setRequestInterception(true);
 
-        totalHeight += distance;
+  page.on("request", async (request) => {
+    try {
+      const resourceUrl = request.url();
 
-        const scrollHeight = Math.max(
-          document.body.scrollHeight,
-          document.documentElement.scrollHeight,
-        );
+      if (
+        resourceUrl.startsWith("data:") ||
+        resourceUrl.startsWith("blob:")
+      ) {
+        await request.continue();
+        return;
+      }
 
-        if (totalHeight >= scrollHeight) {
-          clearInterval(timer);
-          window.scrollTo(0, 0);
-          resolve();
-        }
-      }, 300);
-    });
+      await validatePublicUrl(resourceUrl);
+      await request.continue();
+    } catch {
+      await request.abort().catch(() => {});
+    }
   });
-}
 
-async function preparePage(page: Page, url: string) {
-  await page.goto(url, {
-    waitUntil: "networkidle2",
-    timeout: 60000,
+  await page.setViewport({
+    width: 1280,
+    height: 800,
+    deviceScaleFactor: 1,
+  });
+
+  await page.goto(safeUrl.toString(), {
+    waitUntil: "domcontentloaded",
+    timeout: 45000,
   });
 
   await page.addStyleTag({
@@ -52,46 +56,22 @@ async function preparePage(page: Page, url: string) {
     `,
   });
 
-  await autoScroll(page);
-
-  await delay(1500);
-
-  await page.evaluate(() => {
-    document.querySelectorAll("*").forEach((el) => {
-      const style = window.getComputedStyle(el);
-
-      if (style.position === "fixed" || style.position === "sticky") {
-        (el as HTMLElement).style.position = "absolute";
-      }
-    });
+  await page.evaluate(async () => {
+    if (document.fonts) {
+      await document.fonts.ready;
+    }
   });
-
-  await delay(500);
-
-  const width = await page.evaluate(() => {
-    return (
-      document.documentElement?.scrollWidth || document.body?.scrollWidth || 0
-    );
-  });
-
-  if (!width) {
-    throw new Error("Page rendered with 0 width");
-  }
 }
 
-async function captureDesktop(page: Page, url: string) {
-  await page.setViewport({
-    width: 1280,
-    height: 800,
-    deviceScaleFactor: 1,
-  });
 
+async function captureDesktop(page: Page, url: string) {
   await preparePage(page, url);
 
   const screenshot = await page.screenshot({
-    fullPage: true,
+    type: "jpeg",
+    quality: 65,
     encoding: "base64",
-    type: "png",
+    fullPage: false,
   });
 
   return {
@@ -103,13 +83,19 @@ async function captureDesktop(page: Page, url: string) {
 export async function captureScreenshots(url: string) {
   const { browser, release } = await getBrowser();
 
-  const page = await browser.newPage();
-
   try {
-    const desktop = await captureDesktop(page, url);
-    return [desktop];
+    const page = await browser.newPage();
+
+    try {
+      page.setDefaultNavigationTimeout(45000);
+
+      const desktop = await captureDesktop(page, url);
+
+      return [desktop];
+    } finally {
+      await page.close().catch(() => {});
+    }
   } finally {
-    await page.close().catch(() => {});
-    release();
+    await release();
   }
 }

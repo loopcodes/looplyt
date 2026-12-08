@@ -1,3 +1,4 @@
+
 import lighthouse from "lighthouse";
 import { lighthouseQueue } from "./lighthouseQueue";
 import {
@@ -27,26 +28,27 @@ export async function runLighthouse(url: string) {
       const categories = lhr.categories;
       const audits = lhr.audits;
 
-      const performance = categories["performance"];
-      const accessibility = categories["accessibility"];
-      const seo = categories["seo"];
-      const ux = categories["best-practices"];
-
       return {
         scores: {
           performance:
-            performance?.score != null
-              ? Math.round(performance.score * 100)
+            categories["performance"]?.score != null
+              ? Math.round(categories["performance"].score * 100)
               : null,
 
           accessibility:
-            accessibility?.score != null
-              ? Math.round(accessibility.score * 100)
+            categories["accessibility"]?.score != null
+              ? Math.round(categories["accessibility"].score * 100)
               : null,
 
-          seo: seo?.score != null ? Math.round(seo.score * 100) : null,
+          seo:
+            categories["seo"]?.score != null
+              ? Math.round(categories["seo"].score * 100)
+              : null,
 
-          ux: ux?.score != null ? Math.round(ux.score * 100) : null,
+          ux:
+            categories["best-practices"]?.score != null
+              ? Math.round(categories["best-practices"].score * 100)
+              : null,
         },
 
         metrics: {
@@ -57,7 +59,7 @@ export async function runLighthouse(url: string) {
         },
       };
     } finally {
-      releaseLighthouseBrowser(browser);
+      await releaseLighthouseBrowser(browser);
     }
   });
 }

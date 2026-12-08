@@ -1,3 +1,4 @@
+
 import { scrapeWebsite, type SiteData } from "../services/scraper";
 import { captureScreenshots } from "../services/screenshot";
 import { runLighthouse } from "../services/lighthouse";
@@ -16,21 +17,25 @@ export async function analyzeController(url: string) {
   try {
     const domain = new URL(url).hostname;
 
-    // Phase 1: fast parallel work
-    const [siteData, screenshots, authority] = await Promise.all([
-      scrapeWebsite(url),
-      captureScreenshots(url),
-      getOpenPageRank(domain),
-    ]);
+    // Phase 1: Scrape website
+    const siteData = await scrapeWebsite(url) as SiteData;
 
-    // Phase 2: Lighthouse (heavy + queued)
+    // Phase 2: Capture screenshots and release Chrome
+    const screenshots = await captureScreenshots(url);
+
+    // Phase 3: Get domain authority
+    const authority = await getOpenPageRank(domain);
+
+    // Phase 4: Run Lighthouse after screenshot capture
     const lighthouseResult = await runLighthouse(url);
-    const pageSpeed = calculatePageSpeed(lighthouseResult.metrics);
+
+    const pageSpeed = calculatePageSpeed(
+      lighthouseResult.metrics
+    );
 
     const scores = lighthouseResult.scores;
     const metrics = lighthouseResult.metrics;
 
-    // Safe Gemini fallback
     let aiAnalysis: {
       suggestions: string[];
       roadmap: {
@@ -44,7 +49,7 @@ export async function analyzeController(url: string) {
 
     try {
       aiAnalysis = await generateAIAnalysis({
-        siteData: siteData as SiteData,
+        siteData,
         scores,
         authority,
         url,
