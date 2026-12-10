@@ -1,7 +1,7 @@
 
 import { scrapeWebsite, type SiteData } from "../services/scraper";
 import { captureScreenshots } from "../services/screenshot";
-import { runLighthouse } from "../services/lighthouse";
+import { runPageSpeedInsights } from "../services/pageSpeedInsights";
 import { getOpenPageRank } from "../services/openPageRank";
 import { generateAIAnalysis } from "../services/gemini";
 import { calculatePageSpeed } from "../services/pageSpeed";
@@ -18,30 +18,29 @@ export async function analyzeController(url: string) {
   try {
     const domain = new URL(url).hostname;
 
-    // Phase 1: Scrape website
-    const siteData = await scrapeWebsite(url) as SiteData;
+    // Run independent tasks concurrently
+    const [
+      siteData,
+      screenshots,
+      authority,
+      pageSpeedResult,
+    ] = await Promise.all([
+      scrapeWebsite(url).then((data) => data as SiteData),
 
-    // Phase 2: Capture screenshots and release Chrome
-    let screenshots: Screenshot[] = [];
+      captureScreenshots(url).catch((error) => {
+        console.error("[Screenshot] Capture failed:", error);
+        return [] as Screenshot[];
+      }),
 
-try {
-  screenshots = await captureScreenshots(url);
-} catch (error) {
-  console.error("[Screenshot] Capture failed:", error);
-}
+      getOpenPageRank(domain),
 
-    // Phase 3: Get domain authority
-    const authority = await getOpenPageRank(domain);
+      runPageSpeedInsights(url),
+    ]);
 
-    // Phase 4: Run Lighthouse after screenshot capture
-    const lighthouseResult = await runLighthouse(url);
+    const pageSpeed = calculatePageSpeed(pageSpeedResult.metrics);
 
-    const pageSpeed = calculatePageSpeed(
-      lighthouseResult.metrics
-    );
-
-    const scores = lighthouseResult.scores;
-    const metrics = lighthouseResult.metrics;
+    const scores = pageSpeedResult.scores;
+    const metrics = pageSpeedResult.metrics;
 
     let aiAnalysis: {
       suggestions: string[];
@@ -50,10 +49,11 @@ try {
         impact: "High" | "Medium" | "Low";
       }[];
     } = {
-      suggestions: ["AI suggestions are temporarily unavailable."],
+      suggestions: ["Our AI is feeling the heat 😮‍💨"],
       roadmap: [],
     };
 
+    // AI analysis depends on the completed results
     try {
       aiAnalysis = await generateAIAnalysis({
         siteData,

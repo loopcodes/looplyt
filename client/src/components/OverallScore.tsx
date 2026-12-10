@@ -1,82 +1,100 @@
+
 import { useEffect, useState } from "react";
 
 interface Props {
   scores: {
-    ux: number;
-    accessibility: number;
-    seo: number;
-    performance: number;
-  };
-    authority: {
-    rank: string | null;
-    pageRank: number;
-    pageRankInteger: number;
+    ux: number | null;
+    accessibility: number | null;
+    seo: number | null;
+    performance: number | null;
   };
 }
 
-export default function OverallScore({ scores, authority }: Props) {
-const authorityScore = Math.min(authority.pageRank * 10, 100);
+const SCORE_WEIGHTS = {
+  performance: 0.3,
+  accessibility: 0.25,
+  seo: 0.25,
+  ux: 0.2,
+};
 
-const overall =
-  (
-  scores.ux * 0.25 +
-  scores.accessibility * 0.2 +
-  scores.seo * 0.25 +
-  scores.performance * 0.25 +
-  authorityScore * 0.05
-  );
+function calculateOverallScore(scores: Props["scores"]): number {
+  let weightedTotal = 0;
+  let availableWeight = 0;
 
-  const percent = Math.round(overall);
+  for (const [category, weight] of Object.entries(SCORE_WEIGHTS)) {
+    const score = scores[category as keyof typeof SCORE_WEIGHTS];
 
-  // 🎯 Animated number state
+    if (
+      typeof score === "number" &&
+      Number.isFinite(score) &&
+      score >= 0 &&
+      score <= 100
+    ) {
+      weightedTotal += score * weight;
+      availableWeight += weight;
+    }
+  }
+
+  if (availableWeight === 0) return 0;
+
+  return Math.round(weightedTotal / availableWeight);
+}
+
+export default function OverallScore({ scores }: Props) {
+  const percent = calculateOverallScore(scores);
+
   const [displayValue, setDisplayValue] = useState(0);
 
   useEffect(() => {
-    const duration = 800; // ms
+    const duration = 800;
     const startTime = performance.now();
+    const startValue = displayValue;
+    const difference = percent - startValue;
+
+    let animationFrame: number;
 
     const animate = (time: number) => {
       const elapsed = time - startTime;
-      const t = Math.min(elapsed / duration, 1);
-      const eased = 1 - Math.pow(1 - t, 3); // ease-out cubic
-      const value = Math.floor(eased * percent);
+      const progress = Math.min(elapsed / duration, 1);
 
-      setDisplayValue(value);
+      const eased = 1 - Math.pow(1 - progress, 3);
 
-      if (eased < 1) {
-        requestAnimationFrame(animate);
+      setDisplayValue(
+        Math.round(startValue + difference * eased)
+      );
+
+      if (progress < 1) {
+        animationFrame = requestAnimationFrame(animate);
       }
     };
 
-    requestAnimationFrame(animate);
-  }, [percent]);
+    animationFrame = requestAnimationFrame(animate);
 
-  // Circle settings
+    return () => cancelAnimationFrame(animationFrame);
+  }, [displayValue, percent]);
+
   const radius = 70;
   const stroke = 10;
   const circumference = 2 * Math.PI * radius;
   const progress = (displayValue / 100) * circumference;
 
-  // Labels
-const getLabel = (value: number) => {
-  if (value >= 90) return "You're doing almost everything right";
-  if (value >= 80) return "Just a few minor improvements left";
-  if (value >= 70) return "There's clear room to level up";
-  if (value >= 60) return "Users will notice some friction";
-  if (value >= 50) return "Important issues need attention";
-  return "This needs serious improvement";
-};
-
-  const label = getLabel(displayValue);
+  const getLabel = (value: number) => {
+    if (value >= 90) return "Excellent website quality";
+    if (value >= 80) return "Strong website quality";
+    if (value >= 70) return "Good, with room for improvement";
+    if (value >= 60) return "Several areas need attention";
+    if (value >= 50) return "Significant improvements needed";
+    return "Major improvements required";
+  };
 
   return (
-    <div className="flex flex-col items-center justify-center text-center space-y-3">
-      <h2 className="text-xl font-semibold text-gray-700">Overall Score</h2>
+    <div className="flex flex-col items-center justify-center space-y-3 text-center">
+      <h2 className="text-xl font-semibold text-gray-700">
+        Overall Score
+      </h2>
 
-      {/* Circle */}
-      <div className="relative w-40 h-40">
-        <svg className="w-full h-full transform -rotate-90">
-          {/* Background circle */}
+      <div className="relative h-40 w-40">
+        <svg className="-rotate-90 h-full w-full">
           <circle
             cx="80"
             cy="80"
@@ -86,7 +104,6 @@ const getLabel = (value: number) => {
             fill="transparent"
           />
 
-          {/* Progress circle */}
           <circle
             cx="80"
             cy="80"
@@ -97,21 +114,21 @@ const getLabel = (value: number) => {
             strokeDasharray={circumference}
             strokeDashoffset={circumference - progress}
             strokeLinecap="round"
-            className="transition-all duration-300 ease-out"
           />
         </svg>
 
-        {/* Score text (ANIMATED) */}
-        <div className="absolute inset-0 flex tabular-nums tracking-tight flex-col items-center justify-center">
-          <div className="text-5xl font-extrabold text-indigo-700">
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <div className="text-5xl font-extrabold tracking-tight tabular-nums text-indigo-700">
             {displayValue}
           </div>
-          <div className="text-xs  text-gray-500">/ 100</div>
+
+          <div className="text-xs text-gray-500">/ 100</div>
         </div>
       </div>
 
-      {/* Label */}
-      <div className="text-sm font-medium text-gray-600">{label}</div>
+      <div className="text-sm font-medium text-gray-600">
+        {getLabel(displayValue)}
+      </div>
     </div>
   );
 }

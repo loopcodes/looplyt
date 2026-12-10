@@ -11,7 +11,7 @@ export async function getOpenPageRank(
 ): Promise<OpenPageRankResult> {
   try {
     const response = await axios.get(
-      "https://api.keywordseverywhere.com/v1/getPageRank",
+      "https://openpagerank.keywordseverywhere.com/api/v1.0/getPageRank",
       {
         params: {
           domains: [domain],

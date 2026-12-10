@@ -1,5 +1,3 @@
-// services/pageSpeed.ts
-
 export interface PerformanceMetrics {
   lcp: number | null;
   speedIndex: number | null;

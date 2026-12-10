@@ -30,15 +30,15 @@ export default function ScreenshotPreview({ screenshots }: Props) {
           <img
             src={`data:image/png;base64,${active.image}`}
             alt="Desktop preview"
-            className="w-full h-70 object-cover blur-xs group-hover:blur-0 transition duration-500"
+            className="w-full h-70 object-cover  group-hover:blur-0 transition duration-500"
           />
         </div>
 
-        <div className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-2xl">
+        {/* <div className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-2xl">
           <p className="text-white text-lg font-semibold">
             Site Preview
           </p>
-        </div>
+        </div> */}
       </div>
 
       {/* Modal */}

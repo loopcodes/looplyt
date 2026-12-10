@@ -2,14 +2,14 @@
 import { Router } from "express";
 import { analyzeController } from "../controllers/analyzeController";
 import { analysisQueue } from "./analyzeQueue";
+import {
+  PageSpeedQueueFullError,
+} from "../services/pageSpeedInsightsQueue";
 
 import {
   BrowserPoolSaturatedError as ScreenshotPoolError,
 } from "../services/screenshotBrowserPool";
 
-import {
-  BrowserPoolSaturatedError as LighthousePoolError,
-} from "../services/lighthouseBrowserPool";
 
 export const analyzeRouter = Router();
 
@@ -64,15 +64,13 @@ analyzeRouter.post("/", async (req, res) => {
       err instanceof Error ? err.message : String(err);
 
     if (
-      err instanceof ScreenshotPoolError ||
-      err instanceof LighthousePoolError
-    ) {
-      console.error("Browser pool saturated:", message);
-
-      return res.status(503).json({
-        error: "Server is currently busy. Please retry shortly.",
-      });
-    }
+  err instanceof ScreenshotPoolError ||
+  err instanceof PageSpeedQueueFullError
+) {
+  return res.status(503).json({
+    error: "Server is currently busy. Please retry shortly.",
+  });
+}
 
     console.error("Analysis failed:", message);
 

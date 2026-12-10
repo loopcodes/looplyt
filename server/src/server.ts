@@ -1,14 +1,13 @@
+
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import { analyzeRouter } from "./routes/analyze";
+import { closeBrowserPool } from "./services/screenshotBrowserPool";
 
 const app = express();
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 5000;
-
-// Trust Railway proxy
-app.set("trust proxy", 1);
 
 // CORS config
 app.use(
@@ -36,6 +35,24 @@ app.get("/", (_req, res) => {
   res.send("L∞plyt backend is running.");
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
+let isShuttingDown = false;
+
+async function shutdown(signal: string) {
+  if (isShuttingDown) return;
+
+  isShuttingDown = true;
+  console.log(`[Server] ${signal} received. Shutting down...`);
+
+  server.close(async () => {
+    await closeBrowserPool();
+    console.log("[Server] Shutdown complete.");
+    process.exit(0);
+  });
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

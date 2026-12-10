@@ -1,10 +1,15 @@
+
 import puppeteer, { Browser } from "puppeteer";
 
 const MAX_QUEUE_SIZE = 10;
+const MAX_BROWSER_REQUESTS = 20;
 
 type ReleaseFn = () => Promise<void>;
 
+let browser: Browser | null = null;
 let browserInUse = false;
+let browserRequestCount = 0;
+
 const waitQueue: (() => void)[] = [];
 
 export class BrowserPoolSaturatedError extends Error {
@@ -39,57 +44,87 @@ function releaseSlot() {
   }
 }
 
+async function launchBrowser(): Promise<Browser> {
+  const instance = await puppeteer.launch({
+    headless: true,
+    args: [
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+    ],
+  });
+
+  instance.on("disconnected", () => {
+    if (browser === instance) {
+      browser = null;
+      browserRequestCount = 0;
+    }
+  });
+
+  console.log("[BrowserPool] Chrome launched:", await instance.version());
+
+  return instance;
+}
+
+async function getOrCreateBrowser(): Promise<Browser> {
+  if (browser?.connected) {
+    return browser;
+  }
+
+  browser = await launchBrowser();
+  browserRequestCount = 0;
+
+  return browser;
+}
+
+async function closeBrowser(): Promise<void> {
+  const instance = browser;
+  browser = null;
+  browserRequestCount = 0;
+
+  if (instance?.connected) {
+    try {
+      await instance.close();
+    } catch (error) {
+      console.error("[BrowserPool] Browser cleanup failed:", error);
+    }
+  }
+}
+
 export async function getBrowser(): Promise<{
   browser: Browser;
   release: ReleaseFn;
 }> {
   await acquireSlot();
 
-  let browser: Browser | null = null;
   let released = false;
 
   try {
-    browser = await puppeteer.launch({
-      headless: true,
-      args: [
-        "--no-sandbox",
-        "--disable-setuid-sandbox",
-        "--disable-dev-shm-usage",
-      ],
-    });
-
-    console.log(
-      "[BrowserPool] Chrome launched:",
-      await browser.version()
-    );
+    const instance = await getOrCreateBrowser();
 
     const release: ReleaseFn = async () => {
       if (released) return;
       released = true;
 
       try {
-        await browser?.close();
-      } catch (error) {
-        console.error("[BrowserPool] Browser cleanup failed:", error);
+        browserRequestCount++;
+
+        if (browserRequestCount >= MAX_BROWSER_REQUESTS) {
+          await closeBrowser();
+          console.log("[BrowserPool] Chrome restarted after request limit.");
+        }
       } finally {
         releaseSlot();
       }
     };
 
-    return { browser, release };
+    return { browser: instance, release };
   } catch (error) {
-    // If Chrome launched but a later step failed, close it too.
-    try {
-      await browser?.close();
-    } catch (cleanupError) {
-      console.error(
-        "[BrowserPool] Failed to clean up after launch error:",
-        cleanupError
-      );
-    } finally {
-      releaseSlot();
-    }
-
+    releaseSlot();
     throw error;
   }
+}
+
+export async function closeBrowserPool(): Promise<void> {
+  await closeBrowser();
 }
