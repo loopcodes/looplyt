@@ -19,7 +19,7 @@ export default function ResultsDashboard({
   screenshots,
 }: ResultsDashboardProps) {
   return (
-    <main className="mx-auto mt-4 max-w-6xl p-2">
+    <main className="mx-auto mt-4 max-w-5xl p-2">
       <ResultsOverview
         result={result}
         screenshots={screenshots}
